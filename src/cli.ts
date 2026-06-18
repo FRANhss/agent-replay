@@ -5,7 +5,7 @@ import { createAndSaveSession, ensureStorage, getActiveSessionId, listSessions, 
 import { appendEvent } from './core/session.js';
 import type { NoteEvent, PromptEvent, ToolEvent } from './core/events.js';
 import { createId, nowIso } from './utils/time.js';
-import { createDiffForTarget, snapshotTarget } from './core/diff.js';
+import { createDiffForTarget, createGitDiffEvent, snapshotTarget } from './core/diff.js';
 import { runCommand } from './core/command.js';
 import { writeSessionReport } from './report/render.js';
 import path from 'node:path';
@@ -141,12 +141,17 @@ async function main(): Promise<void> {
   program
     .command('run [command...]')
     .description('Run a command and record its output')
-    .action(async (command: string[] | undefined) => {
+    .option('--timeout <ms>', 'command timeout in milliseconds', '120000')
+    .action(async (command: string[] | undefined, options: { timeout: string }) => {
       const session = await requireSession(process.cwd());
-      const result = await runCommand(process.cwd(), session, command ?? []);
+      const timeoutMs = Number(options.timeout);
+      const result = await runCommand(process.cwd(), session, command ?? [], { timeoutMs });
       const line = [result.event.command, ...result.event.args].join(' ');
       console.log(pc.green(`已记录命令：${line}`));
-      console.log(pc.dim(`状态：${result.event.status} · ${result.event.durationMs}ms`));
+      console.log(pc.dim(`状态：${result.event.status} · ${result.event.durationMs}ms${result.event.timedOut ? ' · timed out' : ''}`));
+      if (result.event.redactions?.length) {
+        console.log(pc.yellow(`已脱敏：${result.event.redactions.join(', ')}`));
+      }
       if (result.spawnError) {
         console.log(pc.red(result.spawnError));
       }
@@ -177,6 +182,20 @@ async function main(): Promise<void> {
       const session = await requireSession(process.cwd());
       const event = await createDiffForTarget(process.cwd(), session, target, session.cwd);
       console.log(pc.green(`已记录 diff：${event.target}`));
+      console.log(event.diff);
+    });
+
+  program
+    .command('git-diff')
+    .description('Record current repository git diff as a replay diff event')
+    .option('--staged', 'capture staged changes')
+    .action(async (options: { staged?: boolean }) => {
+      const session = await requireSession(process.cwd());
+      const event = await createGitDiffEvent(process.cwd(), session, { staged: options.staged ?? false, cwd: session.cwd });
+      console.log(pc.green(`已记录 Git diff：${event.target}`));
+      if (event.redactions?.length) {
+        console.log(pc.yellow(`已脱敏：${event.redactions.join(', ')}`));
+      }
       console.log(event.diff);
     });
 

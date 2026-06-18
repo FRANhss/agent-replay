@@ -26,6 +26,8 @@ export interface CommandEvent extends TimelineEventBase {
   durationMs: number;
   stdout: string;
   stderr: string;
+  timedOut?: boolean;
+  redactions?: string[];
 }
 
 export interface SnapshotEvent extends TimelineEventBase {
@@ -42,6 +44,8 @@ export interface DiffEvent extends TimelineEventBase {
   beforeHash: string | null;
   afterHash: string;
   diff: string;
+  source?: 'file' | 'git';
+  redactions?: string[];
 }
 
 export interface ToolEvent extends TimelineEventBase {

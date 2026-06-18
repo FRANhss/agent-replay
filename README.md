@@ -15,9 +15,12 @@
 - 本地保存会话数据，默认不上传云端
 - 支持记录 prompt / note / tool 事件
 - 支持命令执行记录、耗时、exit code、stdout/stderr 摘要
-- 支持文件快照与 unified diff
+- 支持命令超时控制，避免长进程卡住回放
+- 支持文件快照、单文件 diff 与整仓 Git diff
+- 默认脱敏 GitHub token、API Key、JWT、数据库 URL、私钥等敏感信息
+- 默认拒绝记录 `.env`、私钥、大文件和二进制文件
 - 一键生成独立 HTML 时间线报告
-- 报告内置事件分类过滤
+- 报告内置事件分类过滤、搜索、安全摘要和慢命令摘要
 - 对报告内容做 HTML 转义，降低注入风险
 - Windows / macOS / Linux 可用
 
@@ -69,7 +72,7 @@ agent-replay snapshot src/auth.ts
 ### 5. 执行命令并记录
 
 ```bash
-agent-replay run -- npm test
+agent-replay run --timeout 120000 -- npm test
 ```
 
 ### 6. 修改文件后生成 diff 事件
@@ -78,7 +81,13 @@ agent-replay run -- npm test
 agent-replay diff src/auth.ts
 ```
 
-### 7. 生成 HTML 报告
+### 7. 记录整仓 Git diff
+
+```bash
+agent-replay git-diff
+```
+
+### 8. 生成 HTML 报告
 
 ```bash
 agent-replay report
@@ -97,9 +106,10 @@ agent-replay start --name <name>        # 创建新会话并设为活动会话
 agent-replay prompt <text>             # 记录用户或系统 prompt
 agent-replay note <text>               # 记录备注
 agent-replay tool <name> [target]       # 记录工具调用
-agent-replay run -- <command>           # 执行命令并记录结果
-agent-replay snapshot <file>            # 保存文件当前快照
-agent-replay diff <file>                # 与最近一次快照比较并记录 diff
+agent-replay run --timeout <ms> -- <command> # 执行命令并记录结果
+agent-replay snapshot <file>                 # 保存文件当前快照
+agent-replay diff <file>                     # 与最近一次快照比较并记录 diff
+agent-replay git-diff [--staged]             # 记录整仓 Git diff
 agent-replay list                       # 列出所有会话
 agent-replay show [sessionId]           # 查看会话摘要
 agent-replay report [sessionId]         # 生成 HTML 报告
@@ -131,12 +141,24 @@ agent-replay prompt "给用户列表增加搜索功能，并补测试"
 agent-replay tool read-file src/users.ts --status ok
 agent-replay snapshot src/users.ts
 agent-replay note "准备先实现过滤逻辑，再补单元测试"
-agent-replay run -- npm test
+agent-replay run --timeout 120000 -- npm test
 # 修改代码后：
 agent-replay diff src/users.ts
+agent-replay git-diff
 agent-replay run -- npm test
 agent-replay report
 ```
+
+## 安全默认值
+
+`agent-replay` 默认会尽量避免把敏感内容写入报告：
+
+- 命令输出、diff 和报告原始 JSON 会自动脱敏常见密钥
+- `.env`、私钥、证书、credentials 文件默认拒绝 snapshot/diff
+- 大于 1MB 的文件默认拒绝 snapshot/diff
+- 二进制文件默认拒绝 snapshot/diff
+
+这让它更适合在开源项目里使用。
 
 ## 开发
 

@@ -3,6 +3,7 @@ import type { CommandEvent, DiffEvent, NoteEvent, PromptEvent, SessionData, Snap
 import { getReportFilePath, summarizeEvents, toDisplayPath } from '../core/session.js';
 import { ensureParent } from '../utils/fs.js';
 import { escapeHtml, truncate } from '../utils/sanitize.js';
+import { redactText } from '../utils/redact.js';
 
 interface ReportRenderResult {
   html: string;
@@ -33,7 +34,7 @@ function eventTitle(event: TimelineEvent, cwd: string): string {
   if (event.type === 'prompt') return 'Prompt captured';
   if (event.type === 'note') return 'Investigation note';
   if (event.type === 'tool') return event.toolName;
-  if (event.type === 'command') return [event.command, ...event.args].join(' ');
+  if (event.type === 'command') return redactText([event.command, ...event.args].join(' '));
   if (event.type === 'snapshot') return toDisplayPath(event.target, cwd);
   if (event.type === 'diff') return toDisplayPath(event.target, cwd);
   const neverEvent: never = event;
@@ -41,12 +42,12 @@ function eventTitle(event: TimelineEvent, cwd: string): string {
 }
 
 function eventSearchText(event: TimelineEvent, cwd: string): string {
-  if (event.type === 'prompt') return event.prompt;
-  if (event.type === 'note') return event.note;
-  if (event.type === 'tool') return `${event.toolName} ${event.target ?? ''} ${event.message ?? ''}`;
-  if (event.type === 'command') return `${event.command} ${event.args.join(' ')} ${event.stdout} ${event.stderr}`;
+  if (event.type === 'prompt') return redactText(event.prompt);
+  if (event.type === 'note') return redactText(event.note);
+  if (event.type === 'tool') return redactText(`${event.toolName} ${event.target ?? ''} ${event.message ?? ''}`);
+  if (event.type === 'command') return redactText(`${event.command} ${event.args.join(' ')} ${event.stdout} ${event.stderr}`);
   if (event.type === 'snapshot') return `${toDisplayPath(event.target, cwd)} ${event.hash}`;
-  if (event.type === 'diff') return `${toDisplayPath(event.target, cwd)} ${event.diff}`;
+  if (event.type === 'diff') return redactText(`${toDisplayPath(event.target, cwd)} ${event.diff}`);
   const neverEvent: never = event;
   return neverEvent;
 }
@@ -71,16 +72,16 @@ function renderEventFrame(event: TimelineEvent, cwd: string, index: number, body
 }
 
 function renderPrompt(event: PromptEvent, cwd: string, index: number): string {
-  return renderEventFrame(event, cwd, index, `<pre class="text-block">${escapeHtml(event.prompt)}</pre>`);
+  return renderEventFrame(event, cwd, index, `<pre class="text-block">${escapeHtml(redactText(event.prompt))}</pre>`);
 }
 
 function renderNote(event: NoteEvent, cwd: string, index: number): string {
-  return renderEventFrame(event, cwd, index, `<pre class="text-block">${escapeHtml(event.note)}</pre>`);
+  return renderEventFrame(event, cwd, index, `<pre class="text-block">${escapeHtml(redactText(event.note))}</pre>`);
 }
 
 function renderTool(event: ToolEvent, cwd: string, index: number): string {
   const target = event.target ? `<div class="meta-row"><span>Target</span><strong>${escapeHtml(event.target)}</strong></div>` : '';
-  const message = event.message ? `<pre class="text-block compact">${escapeHtml(event.message)}</pre>` : '';
+  const message = event.message ? `<pre class="text-block compact">${escapeHtml(redactText(event.message))}</pre>` : '';
   const body = `
     <div class="status-line">
       <span class="pill ${event.status === 'ok' ? 'ok' : 'bad'}">${escapeHtml(event.status)}</span>
@@ -93,9 +94,11 @@ function renderTool(event: ToolEvent, cwd: string, index: number): string {
 }
 
 function renderCommand(event: CommandEvent, cwd: string, index: number): string {
-  const commandLine = [event.command, ...event.args].join(' ');
-  const stdout = event.stdout ? `<details open class="output"><summary>stdout</summary><pre>${escapeHtml(truncate(event.stdout, 10000))}</pre></details>` : '';
-  const stderr = event.stderr ? `<details open class="output error"><summary>stderr</summary><pre>${escapeHtml(truncate(event.stderr, 10000))}</pre></details>` : '';
+  const commandLine = redactText([event.command, ...event.args].join(' '));
+  const stdout = event.stdout ? `<details open class="output"><summary>stdout</summary><pre>${escapeHtml(truncate(redactText(event.stdout), 10000))}</pre></details>` : '';
+  const stderr = event.stderr ? `<details open class="output error"><summary>stderr</summary><pre>${escapeHtml(truncate(redactText(event.stderr), 10000))}</pre></details>` : '';
+  const redactionLine = event.redactions?.length ? `<div class="meta-row"><span>Redacted</span><strong>${escapeHtml(event.redactions.join(', '))}</strong></div>` : '';
+  const timeoutLine = event.timedOut ? `<div class="meta-row"><span>Timeout</span><strong>Command exceeded timeout</strong></div>` : '';
   const body = `
     <div class="command-line"><span>$</span><code>${escapeHtml(commandLine)}</code></div>
     <div class="meta-grid">
@@ -103,6 +106,8 @@ function renderCommand(event: CommandEvent, cwd: string, index: number): string 
       <div class="meta-row"><span>Exit code</span><strong>${escapeHtml(String(event.exitCode ?? 'null'))}</strong></div>
       <div class="meta-row"><span>Duration</span><strong>${escapeHtml(formatDuration(event.durationMs))}</strong></div>
       <div class="meta-row"><span>CWD</span><strong>${escapeHtml(event.cwd)}</strong></div>
+      ${redactionLine}
+      ${timeoutLine}
     </div>
     ${stdout}
     ${stderr}
@@ -143,7 +148,8 @@ function renderDiff(event: DiffEvent, cwd: string, index: number): string {
       <div class="meta-row"><span>Before</span><strong class="mono">${escapeHtml(event.beforeHash ?? 'none')}</strong></div>
       <div class="meta-row"><span>After</span><strong class="mono">${escapeHtml(event.afterHash)}</strong></div>
     </div>
-    <details open class="diff-view"><summary>Unified diff</summary><pre>${renderDiffLines(event.diff)}</pre></details>
+    ${event.redactions?.length ? `<div class="meta-row"><span>Redacted</span><strong>${escapeHtml(event.redactions.join(', '))}</strong></div>` : ''}
+    <details open class="diff-view"><summary>Unified diff</summary><pre>${renderDiffLines(redactText(event.diff))}</pre></details>
   `;
   return renderEventFrame(event, cwd, index, body);
 }
@@ -184,11 +190,73 @@ function renderStatCard(label: string, value: string | number, accent: string, d
   `;
 }
 
+function getCommandEvents(session: SessionData): CommandEvent[] {
+  return session.events.filter((event): event is CommandEvent => event.type === 'command');
+}
+
+function getDiffEvents(session: SessionData): DiffEvent[] {
+  return session.events.filter((event): event is DiffEvent => event.type === 'diff');
+}
+
+function estimateChangedFiles(diffEvents: DiffEvent[]): number {
+  const files = new Set<string>();
+  for (const event of diffEvents) {
+    const matches = event.diff.matchAll(/^\+\+\+\s+(?:b\/)?(.+)$/gm);
+    for (const match of matches) {
+      const value = match[1]?.trim();
+      if (value && value !== '/dev/null') {
+        files.add(value);
+      }
+    }
+    if (event.source !== 'git') {
+      files.add(event.target);
+    }
+  }
+  return files.size;
+}
+
+function collectRedactionLabels(session: SessionData): string[] {
+  const labels = new Set<string>();
+  for (const event of session.events) {
+    if ((event.type === 'command' || event.type === 'diff') && event.redactions) {
+      for (const label of event.redactions) labels.add(label);
+    }
+  }
+  return [...labels].sort();
+}
+
+function renderCommandSummary(commands: CommandEvent[]): string {
+  const failed = commands.filter((event) => event.status === 'failure');
+  const slow = [...commands].sort((left, right) => right.durationMs - left.durationMs).slice(0, 3);
+  const failedMarkup = failed.length > 0
+    ? failed.map((event) => `<div class="count-item"><span>${escapeHtml([event.command, ...event.args].join(' '))}</span><strong>${escapeHtml(event.timedOut ? 'timeout' : String(event.exitCode ?? 'null'))}</strong></div>`).join('')
+    : '<div class="count-item"><span>No failed commands</span><strong>OK</strong></div>';
+  const slowMarkup = slow.length > 0
+    ? slow.map((event) => `<div class="count-item"><span>${escapeHtml([event.command, ...event.args].join(' '))}</span><strong>${escapeHtml(formatDuration(event.durationMs))}</strong></div>`).join('')
+    : '<div class="count-item"><span>No commands recorded</span><strong>-</strong></div>';
+  return `
+    <section class="panel">
+      <h2>Review summary</h2>
+      <div class="count-list">
+        ${failedMarkup}
+      </div>
+      <h2 style="margin-top: 16px">Slowest commands</h2>
+      <div class="count-list">
+        ${slowMarkup}
+      </div>
+    </section>
+  `;
+}
+
 export function renderSessionReport(session: SessionData): ReportRenderResult {
   const stats = computeStats(session);
   const counts = summarizeEvents(session.events);
   const eventsMarkup = session.events.map((event, index) => renderEvent(event, session.cwd, index)).join('\n');
-  const json = JSON.stringify(session, null, 2).replaceAll('<', '\\u003c');
+  const json = redactText(JSON.stringify(session, null, 2)).replaceAll('<', '\\u003c');
+  const commands = getCommandEvents(session);
+  const diffEvents = getDiffEvents(session);
+  const changedFiles = estimateChangedFiles(diffEvents);
+  const redactionLabels = collectRedactionLabels(session);
   const healthLabel = stats.failedCommands === 0 ? 'Healthy' : 'Needs review';
   const healthAccent = stats.failedCommands === 0 ? 'good' : 'danger';
 
@@ -587,7 +655,7 @@ export function renderSessionReport(session: SessionData): ReportRenderResult {
           ${renderStatCard('Timeline events', stats.totalEvents, 'blue', `${counts.prompt ?? 0} prompts · ${counts.note ?? 0} notes`)}
           ${renderStatCard('Commands', stats.commandCount, healthAccent, `${stats.successfulCommands} success · ${stats.failedCommands} failed`)}
           ${renderStatCard('Artifacts', (counts.snapshot ?? 0) + (counts.diff ?? 0), 'violet', `${counts.snapshot ?? 0} snapshots · ${counts.diff ?? 0} diffs`)}
-          ${renderStatCard('Duration', formatDuration(Math.max(0, stats.durationMs)), 'good', `${counts.tool ?? 0} tool events captured`)}
+          ${renderStatCard('Changed files', changedFiles, 'blue', `${redactionLabels.length} redaction categories`)}
         </div>
       </div>
     </section>
@@ -623,6 +691,15 @@ export function renderSessionReport(session: SessionData): ReportRenderResult {
             <div class="count-item"><span>Success rate</span><strong>${stats.successRate}%</strong></div>
             <div class="count-item"><span>Successful</span><strong>${stats.successfulCommands}</strong></div>
             <div class="count-item"><span>Failed</span><strong>${stats.failedCommands}</strong></div>
+          </div>
+        </section>
+        ${renderCommandSummary(commands)}
+        <section class="panel">
+          <h2>Security summary</h2>
+          <div class="count-list">
+            <div class="count-item"><span>Redaction categories</span><strong>${redactionLabels.length}</strong></div>
+            <div class="count-item"><span>Labels</span><strong>${escapeHtml(redactionLabels.join(', ') || 'none')}</strong></div>
+            <div class="count-item"><span>Changed files</span><strong>${changedFiles}</strong></div>
           </div>
         </section>
         <section class="panel">

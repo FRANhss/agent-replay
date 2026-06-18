@@ -28,8 +28,9 @@ describe('report renderer', () => {
           status: 'success',
           exitCode: 0,
           durationMs: 10,
-          stdout: 'v20',
+          stdout: `v20 ghp_${'1234567890abcdefghijklmnopqrstuv'}`,
           stderr: '',
+          redactions: ['github-token'],
         },
       ],
     };
@@ -40,5 +41,8 @@ describe('report renderer', () => {
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(html).toContain('&lt;b&gt;hello&lt;/b&gt;');
     expect(html).not.toContain('<b>hello</b>');
+    expect(html).toContain('[REDACTED_GITHUB_TOKEN]');
+    expect(html).not.toContain(`ghp_${'1234567890'}`);
+    expect(html).toContain('Security summary');
   });
 });
