@@ -52,6 +52,18 @@ function eventSearchText(event: TimelineEvent, cwd: string): string {
   return neverEvent;
 }
 
+function eventGlyph(type: TimelineEvent['type']): string {
+  const glyphs: Record<TimelineEvent['type'], string> = {
+    prompt: 'P',
+    note: 'N',
+    command: '$',
+    snapshot: 'S',
+    diff: 'Δ',
+    tool: 'T',
+  };
+  return glyphs[type];
+}
+
 function renderEventFrame(event: TimelineEvent, cwd: string, index: number, body: string, extraClass = ''): string {
   const searchable = eventSearchText(event, cwd).toLowerCase();
   return `
@@ -59,9 +71,12 @@ function renderEventFrame(event: TimelineEvent, cwd: string, index: number, body
       <div class="rail"><span>${String(index + 1).padStart(2, '0')}</span></div>
       <div class="event-card">
         <header class="event-header">
-          <div>
-            <div class="event-kicker">${escapeHtml(event.type)}</div>
-            <h3>${escapeHtml(eventTitle(event, cwd))}</h3>
+          <div class="event-title-wrap">
+            <span class="event-glyph">${escapeHtml(eventGlyph(event.type))}</span>
+            <div>
+              <div class="event-kicker">${escapeHtml(event.type)}</div>
+              <h3>${escapeHtml(eventTitle(event, cwd))}</h3>
+            </div>
           </div>
           <time>${escapeHtml(formatIso(event.createdAt))}</time>
         </header>
@@ -188,6 +203,10 @@ function renderStatCard(label: string, value: string | number, accent: string, d
       <small>${escapeHtml(detail)}</small>
     </div>
   `;
+}
+
+function renderFilterButton(label: string, filter: string, count: number, active = false): string {
+  return `<button class="${active ? 'active' : ''}" data-filter="${escapeHtml(filter)}"><span>${escapeHtml(label)}</span><strong>${count}</strong></button>`;
 }
 
 function getCommandEvents(session: SessionData): CommandEvent[] {
@@ -362,8 +381,10 @@ export function renderSessionReport(session: SessionData): ReportRenderResult {
       pointer-events: none;
       background: radial-gradient(circle at top right, rgba(96,165,250,0.22), transparent 30rem);
     }
-    .hero-content { position: relative; z-index: 1; display: grid; gap: 22px; }
-    .hero h1 { margin: 0; max-width: 920px; font-size: clamp(34px, 6vw, 70px); letter-spacing: -0.06em; line-height: 0.95; }
+    .hero-content { position: relative; z-index: 1; display: grid; gap: 18px; }
+    .eyebrow { margin: 0; color: #bfdbfe; text-transform: uppercase; letter-spacing: 0.16em; font-size: 12px; font-weight: 800; }
+    .hero h1 { margin: 0; max-width: 920px; font-size: clamp(38px, 6vw, 76px); letter-spacing: -0.07em; line-height: 0.92; background: linear-gradient(135deg, #ffffff, #bfdbfe 42%, #c4b5fd); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .hero-copy { max-width: 760px; margin: 0; color: #b6c4dc; font-size: clamp(16px, 2vw, 20px); line-height: 1.7; }
     .hero-meta { display: flex; flex-wrap: wrap; gap: 10px; color: var(--muted); }
     .hero-meta span {
       border: 1px solid var(--line);
@@ -393,22 +414,29 @@ export function renderSessionReport(session: SessionData): ReportRenderResult {
       gap: 12px;
     }
     .stat-card {
+      position: relative;
+      overflow: hidden;
       border: 1px solid var(--line);
       border-radius: 18px;
       padding: 16px;
-      background: rgba(2, 6, 23, 0.36);
+      background: linear-gradient(180deg, rgba(2, 6, 23, 0.46), rgba(2, 6, 23, 0.25));
       min-height: 118px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
     }
+    .stat-card::after { content: ''; position: absolute; inset: auto -30% -55% -30%; height: 88px; filter: blur(28px); opacity: 0.28; }
     .stat-card span { color: var(--muted); font-size: 13px; }
-    .stat-card strong { font-size: 32px; letter-spacing: -0.04em; }
+    .stat-card strong { font-size: 34px; letter-spacing: -0.05em; }
     .stat-card small { color: var(--dim); }
     .stat-card.blue { box-shadow: inset 0 1px 0 rgba(96,165,250,0.22); }
+    .stat-card.blue::after { background: var(--blue); }
     .stat-card.violet { box-shadow: inset 0 1px 0 rgba(167,139,250,0.22); }
+    .stat-card.violet::after { background: var(--violet); }
     .stat-card.good { box-shadow: inset 0 1px 0 rgba(52,211,153,0.22); }
+    .stat-card.good::after { background: var(--green); }
     .stat-card.danger { box-shadow: inset 0 1px 0 rgba(251,113,133,0.22); }
+    .stat-card.danger::after { background: var(--red); }
 
     .toolbar-wrap {
       position: sticky;
@@ -441,15 +469,20 @@ export function renderSessionReport(session: SessionData): ReportRenderResult {
     }
     .filters { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
     .filters button {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
       border: 1px solid var(--line);
       background: rgba(255,255,255,0.035);
       color: #cbd5e1;
-      padding: 10px 12px;
+      padding: 9px 11px;
       border-radius: 999px;
       cursor: pointer;
-      transition: 160ms ease;
+      transition: 180ms ease;
     }
-    .filters button:hover, .filters button.active { background: rgba(96, 165, 250, 0.18); border-color: rgba(96, 165, 250, 0.45); color: white; }
+    .filters button strong { min-width: 20px; height: 20px; display: inline-grid; place-items: center; border-radius: 999px; background: rgba(148,163,184,0.14); color: white; font-size: 11px; }
+    .filters button:hover, .filters button.active { transform: translateY(-1px); background: rgba(96, 165, 250, 0.18); border-color: rgba(96, 165, 250, 0.45); color: white; }
+    .filters button.active strong { background: rgba(96,165,250,0.35); }
 
     main { padding: 0 0 48px; }
     .layout {
@@ -493,13 +526,21 @@ export function renderSessionReport(session: SessionData): ReportRenderResult {
       z-index: 1;
     }
     .event-card {
+      position: relative;
       border: 1px solid var(--line);
       border-radius: var(--radius);
-      background: linear-gradient(180deg, rgba(15, 23, 42, 0.78), rgba(15, 23, 42, 0.58));
+      background: linear-gradient(180deg, rgba(15, 23, 42, 0.82), rgba(15, 23, 42, 0.56));
       box-shadow: 0 16px 42px rgba(0,0,0,0.20);
       overflow: hidden;
+      transition: 180ms ease;
     }
-    .event-card:hover { border-color: rgba(96,165,250,0.38); }
+    .event-card::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--blue); opacity: 0.8; }
+    .event.command .event-card::before { background: var(--green); }
+    .event.diff .event-card::before { background: var(--violet); }
+    .event.tool .event-card::before { background: var(--cyan); }
+    .event.snapshot .event-card::before { background: var(--yellow); }
+    .event.is-bad .event-card::before { background: var(--red); }
+    .event-card:hover { transform: translateY(-2px); border-color: rgba(96,165,250,0.38); box-shadow: 0 24px 60px rgba(0,0,0,0.26); }
     .event-header {
       display: flex;
       justify-content: space-between;
@@ -508,6 +549,8 @@ export function renderSessionReport(session: SessionData): ReportRenderResult {
       padding: 18px 18px 12px;
       border-bottom: 1px solid rgba(148, 163, 184, 0.10);
     }
+    .event-title-wrap { display: flex; align-items: flex-start; gap: 12px; }
+    .event-glyph { width: 34px; height: 34px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 12px; background: rgba(96,165,250,0.14); border: 1px solid rgba(96,165,250,0.22); color: #dbeafe; font: 800 13px ui-monospace, SFMono-Regular, Consolas, monospace; }
     .event-kicker { color: var(--blue); text-transform: uppercase; letter-spacing: 0.14em; font-size: 11px; font-weight: 700; }
     .event h3 { margin: 4px 0 0; font-size: 16px; line-height: 1.35; word-break: break-word; }
     time { color: var(--dim); font-size: 12px; white-space: nowrap; }
@@ -645,7 +688,9 @@ export function renderSessionReport(session: SessionData): ReportRenderResult {
     <section class="hero-card">
       <div class="hero-content">
         <span class="health ${healthAccent}">${escapeHtml(healthLabel)} · ${stats.successRate}% command success</span>
+        <p class="eyebrow">Local-first flight recorder for AI coding sessions</p>
         <h1>${escapeHtml(session.name)}</h1>
+        <p class="hero-copy">Replay prompts, tool calls, commands, snapshots and diffs in a polished, secure-by-default timeline.</p>
         <div class="hero-meta">
           <span>Created ${escapeHtml(formatIso(session.createdAt))}</span>
           <span>Updated ${escapeHtml(formatIso(session.updatedAt))}</span>
@@ -664,15 +709,15 @@ export function renderSessionReport(session: SessionData): ReportRenderResult {
   <div class="toolbar-wrap">
     <div class="shell">
       <div class="toolbar">
-        <input id="search" class="search" type="search" placeholder="搜索 prompt、命令、文件、输出或 diff..." />
+        <input id="search" class="search" type="search" placeholder="搜索 prompt、命令、文件、输出、diff 或脱敏标签..." />
         <div class="filters">
-          <button class="active" data-filter="all">All</button>
-          <button data-filter="prompt">Prompt</button>
-          <button data-filter="note">Note</button>
-          <button data-filter="command">Command</button>
-          <button data-filter="snapshot">Snapshot</button>
-          <button data-filter="diff">Diff</button>
-          <button data-filter="tool">Tool</button>
+          ${renderFilterButton('All', 'all', stats.totalEvents, true)}
+          ${renderFilterButton('Prompt', 'prompt', counts.prompt ?? 0)}
+          ${renderFilterButton('Note', 'note', counts.note ?? 0)}
+          ${renderFilterButton('Command', 'command', counts.command ?? 0)}
+          ${renderFilterButton('Snapshot', 'snapshot', counts.snapshot ?? 0)}
+          ${renderFilterButton('Diff', 'diff', counts.diff ?? 0)}
+          ${renderFilterButton('Tool', 'tool', counts.tool ?? 0)}
         </div>
       </div>
     </div>
